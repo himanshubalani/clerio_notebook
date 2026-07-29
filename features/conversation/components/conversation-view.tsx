@@ -24,7 +24,6 @@ import { queryKeys } from "@/features/conversation/utils/query-keys";
 import { ChatEmpty } from "@/features/conversation/components/chat-empty";
 import { ChatMessages, type ParsedCitation } from "@/features/conversation/components/chat-messages";
 import { ChatComposer } from "@/features/conversation/components/chat-composer";
-import { SourcesSidebar } from "@/features/notebook/components/sources-sidebar";
 import { CitationViewer } from "@/features/notebook/components/citation-viewer";
 
 type ConversationViewProps = {
@@ -39,9 +38,7 @@ export const ConversationView = ({
   const queryClient = useQueryClient();
   const { data: conversations } = useConversations();
   const pathname = usePathname();
-  const [activeCitation, setActiveCitation] = useState<ParsedCitation | null>(
-    null
-  );
+  const [activeCitation, setActiveCitation] = useState<ParsedCitation | null>(null);
 
   const transport = useMemo(
     () =>
@@ -66,7 +63,6 @@ export const ConversationView = ({
     onError: (error) => toast.error(error.message),
   });
 
-  // Seamlessly update URL once messages start without re-mounting
   React.useEffect(() => {
     if (pathname === "/app" && messages.length > 0) {
       window.history.replaceState(null, "", `/app/c/${conversationId}`);
@@ -75,19 +71,11 @@ export const ConversationView = ({
 
   const currentConv = conversations?.find((item) => item.id === conversationId);
   const title = currentConv?.title ?? "New Notebook";
-
   const rootId = currentConv?.rootId || currentConv?.id;
-  const relatedBranches =
-    conversations?.filter((c) => (c.rootId || c.id) === rootId) ?? [];
+  const relatedBranches = conversations?.filter((c) => (c.rootId || c.id) === rootId) ?? [];
 
   return (
     <div className="flex h-full min-h-0 w-full">
-      {/* ── Left: Sources sidebar ─────────────────────── */}
-      <SourcesSidebar
-        conversationId={conversationId}
-        className="w-64 shrink-0 border-r"
-      />
-
       {/* ── Center: Chat ──────────────────────────────── */}
       <div className="flex flex-1 min-w-0 flex-col h-full">
         {/* Header */}
@@ -100,28 +88,18 @@ export const ConversationView = ({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ml-auto flex items-center gap-1.5 h-8"
-                  />
+                  <Button variant="outline" size="sm" className="ml-auto flex items-center gap-1.5 h-8" />
                 }
               >
-                <GitForkIcon className="size-3" />
-                Branches ({relatedBranches.length})
+                <GitForkIcon className="size-3" /> Branches ({relatedBranches.length})
                 <ChevronDownIcon className="size-3" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 {relatedBranches.map((branch) => (
                   <DropdownMenuItem key={branch.id}>
-                    <Link
-                      href={`/app/c/${branch.id}`}
-                      className="flex items-center justify-between w-full"
-                    >
+                    <Link href={`/app/c/${branch.id}`} className="flex items-center justify-between w-full">
                       <span className="truncate">{branch.title}</span>
-                      {branch.id === conversationId && (
-                        <CheckIcon className="size-4 ml-2" />
-                      )}
+                      {branch.id === conversationId && <CheckIcon className="size-4 ml-2" />}
                     </Link>
                   </DropdownMenuItem>
                 ))}
@@ -130,7 +108,7 @@ export const ConversationView = ({
           )}
         </header>
 
-        {/* Messages / Empty */}
+        {/* Messages */}
         {messages.length === 0 ? (
           <ChatEmpty />
         ) : (
@@ -144,20 +122,19 @@ export const ConversationView = ({
 
         {/* Composer */}
         <ChatComposer
-          onSend={(text) => {
-            void sendMessage({ text });
-          }}
+          onSend={(text) => { void sendMessage({ text }); }}
           isSending={status !== "ready"}
           autoFocus
         />
       </div>
 
-      {/* ── Right: Citation viewer (conditional) ──────── */}
+      {/* ── Right: Citation viewer ──────── */}
       {activeCitation && (
-        <div className="w-80 xl:w-96 shrink-0 border-l bg-muted/10 flex flex-col">
+        <div className="w-80 xl:w-96 shrink-0 border-l bg-muted/10 flex flex-col h-full">
           <CitationViewer
             citation={activeCitation}
             onClose={() => setActiveCitation(null)}
+            conversationId={conversationId} 
             className="h-full"
           />
         </div>

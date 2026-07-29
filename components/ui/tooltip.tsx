@@ -27,10 +27,11 @@ function Tooltip({
 
 function TooltipTrigger({
   children,
+  render,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+}:  React.ComponentProps<typeof TooltipPrimitive.Trigger> & { render?: React.ReactElement }) {
   return (
-    <TooltipPrimitive.Trigger {...props}>
+    <TooltipPrimitive.Trigger render={render} {...props}>
       {children}
     </TooltipPrimitive.Trigger>
   );

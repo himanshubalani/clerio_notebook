@@ -25,50 +25,25 @@ export async function POST(req: Request) {
     const file = formData.get("file") as File | null;
     const conversationId = formData.get("conversationId") as string | null;
 
-    if (!file) {
-      return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    if (!file || !conversationId) {
+      return NextResponse.json({ error: "Missing file or conversationId" }, { status: 400 });
     }
 
-    if (!conversationId) {
-      return NextResponse.json(
-        { error: "conversationId is required" },
-        { status: 400 }
-      );
-    }
-
-    // Verify ownership
-    const conversation = await prisma.conversation.findFirst({
+    // Auto-create conversation if this is a brand new notebook
+    let conversation = await prisma.conversation.findFirst({
       where: { id: conversationId, userId: user.id },
     });
     if (!conversation) {
-      return NextResponse.json(
-        { error: "Conversation not found" },
-        { status: 404 }
-      );
+      conversation = await prisma.conversation.create({
+        data: { id: conversationId, userId: user.id, title: "New Notebook" },
+      });
     }
 
-    const sourceType = ACCEPTED_MIME_TYPES[file.type];
-    if (!sourceType) {
-      // Try extension fallback
-      const ext = file.name.split(".").at(-1)?.toLowerCase();
-      const extMap: Record<string, string> = {
-        pdf: "pdf",
-        txt: "text",
-        md: "text",
-        vtt: "vtt",
-        ppt: "ppt",
-        pptx: "ppt",
-      };
-      if (!ext || !extMap[ext]) {
-        return NextResponse.json(
-          { error: "Unsupported file type" },
-          { status: 400 }
-        );
-      }
-    }
+    const sourceType = ACCEPTED_MIME_TYPES[file.type] || "text";
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const uploadDir = path.join(process.cwd(), "uploads");
+    // FIX: Save to public/uploads so the browser can access the PDF directly!
+    const uploadDir = path.join(process.cwd(), "public", "uploads");
     await fs.mkdir(uploadDir, { recursive: true });
 
     const unique = `${Date.now()}-${crypto.randomUUID()}`;
@@ -77,13 +52,15 @@ export async function POST(req: Request) {
     const filePath = path.join(uploadDir, filename);
     await fs.writeFile(filePath, buffer);
 
+    const publicUrl = `/uploads/${filename}`;
+
     // Create Source record in DB (status: INDEXING)
     const source = await prisma.source.create({
       data: {
         conversationId,
         name: file.name,
-        type: sourceType ?? "text",
-        url: filePath,
+        type: sourceType,
+        url: publicUrl,
         status: "INDEXING",
       },
     });

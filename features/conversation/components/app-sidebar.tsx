@@ -1,5 +1,6 @@
 "use client";
 
+import { SourcesSidebar } from "@/features/notebook/components/sources-sidebar";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -83,8 +84,11 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
+        {/* Render sources only if we are inside a notebook */}
+        {activeId && <SourcesSidebar conversationId={activeId} />}
+
         <SidebarGroup>
-          <SidebarGroupLabel>Notebooks</SidebarGroupLabel>
+          <SidebarGroupLabel>Recent Notebooks</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <ChatList

@@ -38,12 +38,12 @@ export type MessageProps = HTMLAttributes<HTMLDivElement> & {
 /** Message row container; aligns user messages right and assistant messages left. */
 export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
-    className={cn(
-      "group flex w-full max-w-[95%] flex-col gap-2",
-      from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
-      className
-    )}
-    {...props}
+  className={cn(
+    "group flex w-full max-w-[95%] flex-col gap-2",
+    from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
+    className
+  )}
+  {...props}
   />
 );
 
@@ -57,15 +57,15 @@ export const MessageContent = ({
   ...props
 }: MessageContentProps) => (
   <div
-    className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-sm",
-      "group-[.is-user]:ml-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-secondary group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
-      "group-[.is-assistant]:text-foreground",
-      className
-    )}
-    {...props}
+  className={cn(
+    "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-sm",
+    "group-[.is-user]:ml-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-secondary group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
+    "group-[.is-assistant]:text-foreground",
+    className
+  )}
+  {...props}
   >
-    {children}
+  {children}
   </div>
 );
 
@@ -79,7 +79,7 @@ export const MessageActions = ({
   ...props
 }: MessageActionsProps) => (
   <div className={cn("flex items-center gap-1", className)} {...props}>
-    {children}
+  {children}
   </div>
 );
 
@@ -104,28 +104,23 @@ export const MessageAction = ({
 }: MessageActionProps) => {
   const button = (
     <Button size={size} type="button" variant={variant} {...props}>
-      {children}
-      <span className="sr-only">{label || tooltip}</span>
+    {children}
+    <span className="sr-only">{label || tooltip}</span>
     </Button>
   );
-
+  
   if (!tooltip) {
     return button;
   }
-
+  
   return (
     <TooltipProvider>
-      <Tooltip
-        open={tooltipOpen}
-        onOpenChange={onTooltipOpenChange}
-      >
-        <TooltipTrigger>
-          {button}
-        </TooltipTrigger>
-        <TooltipContent>
-          <p>{tooltip}</p>
-        </TooltipContent>
-      </Tooltip>
+    <Tooltip open={tooltipOpen} onOpenChange={onTooltipOpenChange}>
+    <TooltipTrigger render={button} /> {/* FIX: Use render prop to avoid double buttons */}
+    <TooltipContent>
+    <p>{tooltip}</p>
+    </TooltipContent>
+    </Tooltip>
     </TooltipProvider>
   );
 };
@@ -146,13 +141,13 @@ const MessageBranchContext = createContext<MessageBranchContextType | null>(
 /** Hook to access branch navigation state; must be used within `MessageBranch`. */
 const useMessageBranch = () => {
   const context = useContext(MessageBranchContext);
-
+  
   if (!context) {
     throw new Error(
       "MessageBranch components must be used within MessageBranch"
     );
   }
-
+  
   return context;
 };
 
@@ -171,7 +166,7 @@ export const MessageBranch = ({
 }: MessageBranchProps) => {
   const [currentBranch, setCurrentBranch] = useState(defaultBranch);
   const [branches, setBranches] = useState<ReactElement[]>([]);
-
+  
   const handleBranchChange = useCallback(
     (newBranch: number) => {
       setCurrentBranch(newBranch);
@@ -179,19 +174,19 @@ export const MessageBranch = ({
     },
     [onBranchChange]
   );
-
+  
   const goToPrevious = useCallback(() => {
     const newBranch =
-      currentBranch > 0 ? currentBranch - 1 : branches.length - 1;
+    currentBranch > 0 ? currentBranch - 1 : branches.length - 1;
     handleBranchChange(newBranch);
   }, [currentBranch, branches.length, handleBranchChange]);
-
+  
   const goToNext = useCallback(() => {
     const newBranch =
-      currentBranch < branches.length - 1 ? currentBranch + 1 : 0;
+    currentBranch < branches.length - 1 ? currentBranch + 1 : 0;
     handleBranchChange(newBranch);
   }, [currentBranch, branches.length, handleBranchChange]);
-
+  
   const contextValue = useMemo<MessageBranchContextType>(
     () => ({
       branches,
@@ -203,13 +198,13 @@ export const MessageBranch = ({
     }),
     [branches, currentBranch, goToNext, goToPrevious]
   );
-
+  
   return (
     <MessageBranchContext.Provider value={contextValue}>
-      <div
-        className={cn("grid w-full gap-2 [&>div]:pb-0", className)}
-        {...props}
-      />
+    <div
+    className={cn("grid w-full gap-2 [&>div]:pb-0", className)}
+    {...props}
+    />
     </MessageBranchContext.Provider>
   );
 };
@@ -227,24 +222,24 @@ export const MessageBranchContent = ({
     () => (Array.isArray(children) ? children : [children]),
     [children]
   );
-
+  
   // Use useEffect to update branches when they change
   useEffect(() => {
     if (branches.length !== childrenArray.length) {
       setBranches(childrenArray);
     }
   }, [childrenArray, branches, setBranches]);
-
+  
   return childrenArray.map((branch, index) => (
     <div
-      className={cn(
-        "grid gap-2 overflow-hidden [&>div]:pb-0",
-        index === currentBranch ? "block" : "hidden"
-      )}
-      key={branch.key}
-      {...props}
+    className={cn(
+      "grid gap-2 overflow-hidden [&>div]:pb-0",
+      index === currentBranch ? "block" : "hidden"
+    )}
+    key={branch.key}
+    {...props}
     >
-      {branch}
+    {branch}
     </div>
   ));
 };
@@ -258,20 +253,20 @@ export const MessageBranchSelector = ({
   ...props
 }: MessageBranchSelectorProps) => {
   const { totalBranches } = useMessageBranch();
-
+  
   // Don't render if there's only one branch
   if (totalBranches <= 1) {
     return null;
   }
-
+  
   return (
     <ButtonGroup
-      className={cn(
-        "[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md",
-        className
-      )}
-      orientation="horizontal"
-      {...props}
+    className={cn(
+      "[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md",
+      className
+    )}
+    orientation="horizontal"
+    {...props}
     />
   );
 };
@@ -285,18 +280,18 @@ export const MessageBranchPrevious = ({
   ...props
 }: MessageBranchPreviousProps) => {
   const { goToPrevious, totalBranches } = useMessageBranch();
-
+  
   return (
     <Button
-      aria-label="Previous branch"
-      disabled={totalBranches <= 1}
-      onClick={goToPrevious}
-      size="icon-sm"
-      type="button"
-      variant="ghost"
-      {...props}
+    aria-label="Previous branch"
+    disabled={totalBranches <= 1}
+    onClick={goToPrevious}
+    size="icon-sm"
+    type="button"
+    variant="ghost"
+    {...props}
     >
-      {children ?? <ChevronLeftIcon size={14} />}
+    {children ?? <ChevronLeftIcon size={14} />}
     </Button>
   );
 };
@@ -310,18 +305,18 @@ export const MessageBranchNext = ({
   ...props
 }: MessageBranchNextProps) => {
   const { goToNext, totalBranches } = useMessageBranch();
-
+  
   return (
     <Button
-      aria-label="Next branch"
-      disabled={totalBranches <= 1}
-      onClick={goToNext}
-      size="icon-sm"
-      type="button"
-      variant="ghost"
-      {...props}
+    aria-label="Next branch"
+    disabled={totalBranches <= 1}
+    onClick={goToNext}
+    size="icon-sm"
+    type="button"
+    variant="ghost"
+    {...props}
     >
-      {children ?? <ChevronRightIcon size={14} />}
+    {children ?? <ChevronRightIcon size={14} />}
     </Button>
   );
 };
@@ -335,16 +330,16 @@ export const MessageBranchPage = ({
   ...props
 }: MessageBranchPageProps) => {
   const { currentBranch, totalBranches } = useMessageBranch();
-
+  
   return (
     <ButtonGroupText
-      className={cn(
-        "border-none bg-transparent text-muted-foreground shadow-none",
-        className
-      )}
-      {...props}
+    className={cn(
+      "border-none bg-transparent text-muted-foreground shadow-none",
+      className
+    )}
+    {...props}
     >
-      {currentBranch + 1} of {totalBranches}
+    {currentBranch + 1} of {totalBranches}
     </ButtonGroupText>
   );
 };
@@ -358,17 +353,17 @@ const streamdownPlugins = { cjk, code, math, mermaid };
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
     <Streamdown
-      className={cn(
-        "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        className
-      )}
-      plugins={streamdownPlugins}
-      {...props}
+    className={cn(
+      "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+      className
+    )}
+    plugins={streamdownPlugins}
+    {...props}
     />
   ),
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+  nextProps.isAnimating === prevProps.isAnimating
 );
 
 MessageResponse.displayName = "MessageResponse";
@@ -383,12 +378,12 @@ export const MessageToolbar = ({
   ...props
 }: MessageToolbarProps) => (
   <div
-    className={cn(
-      "mt-4 flex w-full items-center justify-between gap-4",
-      className
-    )}
-    {...props}
+  className={cn(
+    "mt-4 flex w-full items-center justify-between gap-4",
+    className
+  )}
+  {...props}
   >
-    {children}
+  {children}
   </div>
 );

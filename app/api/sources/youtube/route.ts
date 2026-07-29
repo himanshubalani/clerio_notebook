@@ -41,14 +41,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const conversation = await prisma.conversation.findFirst({
+    // Auto-create conversation if this is a brand new notebook
+    let conversation = await prisma.conversation.findFirst({
       where: { id: conversationId, userId: user.id },
     });
     if (!conversation) {
-      return NextResponse.json(
-        { error: "Conversation not found" },
-        { status: 404 }
-      );
+      conversation = await prisma.conversation.create({
+        data: { id: conversationId, userId: user.id, title: "New Notebook" },
+      });
     }
 
     const source = await prisma.source.create({

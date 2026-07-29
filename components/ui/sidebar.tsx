@@ -80,7 +80,7 @@ export function Sidebar({
     return (
       <div
         className={cn(
-          "flex h-full w-[--sidebar-width] flex-col bg-sidebar text-sidebar-foreground",
+          "flex-none h-full w-[--sidebar-width] flex-col bg-sidebar text-sidebar-foreground",
           className
         )}
         {...props}
@@ -124,9 +124,9 @@ export function Sidebar({
   return (
     <div
       data-state={state}
-      data-collapsible={collapsible}
+      data-collapsible={state === "collapsed" ? collapsible : ""} 
       className={cn(
-        "group peer hidden md:block text-sidebar-foreground",
+        "group peer hidden md:block text-sidebar-foreground flex-none",
         "duration-300 transition-[width] ease-in-out",
         state === "expanded"
           ? "w-[--sidebar-width]"
