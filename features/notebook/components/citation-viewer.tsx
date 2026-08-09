@@ -57,19 +57,32 @@ export function CitationViewer({
       );
     }
 
-    if (citation.type === "youtube") {
-      const videoId = extractVideoId(citation.sourceName) ?? citation.sourceName;
-      const startParam = timestampSecs != null && !Number.isNaN(timestampSecs) ? `&start=${timestampSecs}` : "";
-      return (
-        <iframe
-          src={`https://www.youtube.com/embed/${videoId}?autoplay=1${startParam}`}
-          className="w-full aspect-video"
-          allow="autoplay; encrypted-media"
-          allowFullScreen
-          title={citation.sourceName}
-        />
-      );
-    }
+   if (citation.type === "youtube") {
+  const videoId = extractVideoId(citation.sourceName) ?? citation.sourceName;
+
+  const params = new URLSearchParams();
+
+  // Optional: preserves YouTube's generated embed format.
+  // Can be omitted if you don't have an `si` value stored.
+  // params.set("si", "tIF3XItgykKpitL6");
+
+  if (timestampSecs != null && !Number.isNaN(timestampSecs)) {
+    params.set("start", String(timestampSecs));
+  }
+
+  return (
+    <iframe
+      src={`https://www.youtube.com/embed/${videoId}${
+        params.toString() ? `?${params}` : ""
+      }`}
+      className="w-full aspect-video"
+      title={citation.sourceName}
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+      referrerPolicy="strict-origin-when-cross-origin"
+      allowFullScreen
+    />
+  );
+}
 
     if (citation.type === "website") {
       return (
@@ -99,9 +112,50 @@ export function CitationViewer({
             {citation.type === "pdf" && citation.page ? `Page ${citation.page}` : formattedTime ? `Timestamp: ${formattedTime}` : citation.type}
           </p>
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close citation panel">
-          <XIcon size={16} />
-        </Button>
+        <div className="flex items-center gap-2">
+          {citation.type === "pdf" && (
+            (() => {
+              const page = citation.page && citation.page !== "" ? citation.page : "1";
+              const fileUrl = matchedSource?.url ?? `/uploads/${encodeURIComponent(citation.sourceName)}`;
+              return (
+                <Button variant="ghost" size="icon-sm" asChild>
+                  <a href={`${fileUrl}#page=${page}`} target="_blank" rel="noopener noreferrer" title={`Open ${citation.sourceName} page ${page} in new tab`}>
+                    <ExternalLinkIcon size={16} />
+                  </a>
+                </Button>
+              );
+            })()
+          )}
+
+          {citation.type === "youtube" && (
+  (() => {
+    const videoId =
+      extractVideoId(citation.sourceName) ?? citation.sourceName;
+
+    const href =
+      timestampSecs != null && !Number.isNaN(timestampSecs)
+        ? `https://youtu.be/${videoId}?&t=${timestampSecs}`
+        : `https://www.youtube.com/watch?v=${videoId}`;
+
+    return (
+      <Button variant="ghost" size="icon-sm" asChild>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Open ${citation.sourceName} at ${formattedTime ?? "start"} in YouTube`}
+        >
+          <ExternalLinkIcon size={16} />
+        </a>
+      </Button>
+    );
+  })()
+)}
+
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close citation panel">
+            <XIcon size={16} />
+          </Button>
+        </div>
       </div>
 
       <div className="flex-1 bg-zinc-50 dark:bg-zinc-900 overflow-hidden">

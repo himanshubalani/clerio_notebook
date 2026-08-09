@@ -62,7 +62,7 @@ export async function POST(req: Request) {
 
   if (userText.trim()) {
     try {
-      const { chunks } = (await retrieveChunks(userText)) as {
+      const { chunks } = (await retrieveChunks(userText, conversationId)) as {
         chunks: Array<{
           text: string;
           source: string | null;

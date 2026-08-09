@@ -204,7 +204,7 @@ async function uploadFile(file: File) {
       {activeTab === "youtube" && (
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
-            <PlayCircleIcon className="size-4 text-red-500 shrink-0" />
+            <SiYoutube className="size-4 text-red-500 shrink-0" />
             <input
               type="url"
               placeholder="https://youtube.com/watch?v=..."
