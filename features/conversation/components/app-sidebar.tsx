@@ -12,6 +12,10 @@ import {
   Trash2Icon,
   BookOpenIcon,
 } from "lucide-react";
+import { 
+  Sun, 
+  Moon 
+} from "@phosphor-icons/react"; // Imported Phosphor icons
 import { UserButton } from "@clerk/nextjs";
 import { useTheme } from "@teispace/next-themes";
 import { Button } from "@/components/ui/button";
@@ -51,7 +55,6 @@ type Conversation = NonNullable<
 export function AppSidebar() {
   const pathname = usePathname();
   const { data: conversations, isLoading } = useConversations();
-
   const activeId = pathname.startsWith("/app/c/")
     ? pathname.split("/")[3]
     : undefined;
@@ -82,11 +85,9 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-
       <SidebarContent>
         {/* Render sources only if we are inside a notebook */}
         {activeId && <SourcesSidebar conversationId={activeId} />}
-
         <SidebarGroup>
           <SidebarGroupLabel>Recent Notebooks</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -100,7 +101,6 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
       <SidebarFooter>
         <SidebarFooterMenu />
       </SidebarFooter>
@@ -179,7 +179,6 @@ function ChatItem({
       >
         <span className="truncate">{conversation.title}</span>
       </SidebarMenuButton>
-
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -194,8 +193,7 @@ function ChatItem({
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start">
           <DropdownMenuItem onClick={handleRename}>
-            <PencilIcon />
-            Rename
+            <PencilIcon /> Rename
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() =>
@@ -213,8 +211,7 @@ function ChatItem({
             variant="destructive"
             onClick={() => deleteConversation.mutate(conversation.id)}
           >
-            <Trash2Icon />
-            Delete
+            <Trash2Icon /> Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -232,12 +229,21 @@ function SidebarFooterMenu() {
           type="button"
           variant="ghost"
           size="sm"
-          className="w-full justify-start text-xs"
-          onClick={() =>
-            setTheme(resolvedTheme === "dark" ? "light" : "dark")
-          }
+          className="w-full justify-start gap-2 text-xs"
+          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >
-          Toggle theme
+          {/* Conditional rendering for icons with a screen-reader friendly label */}
+          {resolvedTheme === "dark" ? (
+            <>
+              <Sun size={16} weight="regular" />
+              <span>Light Mode</span>
+            </>
+          ) : (
+            <>
+              <Moon size={16} weight="regular" />
+              <span>Dark Mode</span>
+            </>
+          )}
         </Button>
       </SidebarMenuItem>
       <SidebarMenuItem>
