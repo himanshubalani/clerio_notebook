@@ -70,7 +70,14 @@ export async function POST(req: Request) {
           bestScore: number;
           rrfScore: number;
           matchedBy: string[];
-          metadata?: { page?: number; timestamp?: number };
+          metadata?: {
+            page?: number;
+            timestamp?: number;
+            videoId?: string;
+            sourceUrl?: string;
+            sourceTitle?: string;
+            thumbnail?: string;
+          };
         }>;
       };
 
@@ -78,18 +85,30 @@ export async function POST(req: Request) {
         const contextBlock = chunks
           .map(
             (c, i) =>
-              `[${i + 1}] Source: ${c.source ?? "unknown"} | Page: ${c.metadata?.page ?? ""} | Time: ${c.metadata?.timestamp ?? ""}\n${c.text}`
+              `[${i + 1}] Source: ${c.source ?? "unknown"} | ` +
+              `Type: ${c.metadata?.videoId ? "youtube" : ""} | ` +
+              `Page: ${c.metadata?.page ?? ""} | ` +
+              `Time: ${c.metadata?.timestamp ?? ""} | ` +
+              `VideoId: ${c.metadata?.videoId ?? ""}\n` +
+              c.text
           )
           .join("\n\n");
 
         ragSystemPrompt = `You are Clerio Notebook, an expert research assistant. Answer the user's question using ONLY the context below.
 
 When you state a fact from the context, you MUST append a citation in this EXACT format at the end of the sentence:
-[[Source: {sourceName} | Type: {sourceType} | Page: {page} | Time: {timestamp}]]
+[[Source: {sourceName} | Type: {sourceType} | Page: {page} | Time: {timestamp} | VideoId: {videoId} | Text: {excerpt}]]
+
+The Text field MUST contain the exact phrase or sentence from the context that supports your statement. Keep excerpts short (5-15 words).
+
+For YouTube sources, copy the VideoId exactly as provided. For non-YouTube sources, leave VideoId empty.
 
 Examples:
-- "Binary trees are hierarchical structures. [[Source: DataStructures.pdf | Type: pdf | Page: 45 | Time: ]]"
-- "Dijkstra explained this at the 15-minute mark. [[Source: MIT 6.006 Lecture | Type: youtube | Page: | Time: 900]]"
+- "Binary trees are hierarchical structures. [[Source: DataStructures.pdf | Type: pdf | Page: 45 | Time:  | VideoId:  | Text: A binary tree is a hierarchical data structure]]"
+- "Dijkstra explained this at the 15-minute mark. [[Source: MIT 6.006 Lecture | Type: youtube | Page:  | Time: 900 | VideoId: EjnY6ufG604 | Text: shortest path algorithm]]"
+- "The capital of France is Paris. [[Source: geography_resource.com | Type: website | Page:  | Time:  | VideoId:  | Text: Paris is the capital city of France]]"
+
+For YouTube sources, the Time value MUST be copied exactly from the provided context. Do not create a range, modify it, or add units.
 
 If the answer is not in the context, say you don't know — do not make up information.
 The user's name is ${user.firstName ?? "there"}.

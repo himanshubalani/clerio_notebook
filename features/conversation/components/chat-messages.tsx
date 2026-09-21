@@ -40,14 +40,17 @@ import {
   useMemo,
    useState,
 } from "react"; 
+import type { Element as HastElement } from "hast";
 
 /** A citation parsed from the AI response text. */
 export type ParsedCitation = {
-  sourceName: string;
+  sourceName: string; 
   type: string;
   page: string;
   timestamp: string;
   rawText: string;
+  videoId?: string;
+  sourceUrl?: string;
 };
 
 type ChatMessagesProps = {
@@ -58,18 +61,67 @@ type ChatMessagesProps = {
 };
 
 const CITATION_REGEX =
-  /\[\[Source:\s*(.*?)\s*\|\s*Type:\s*(.*?)\s*\|\s*Page:\s*(.*?)\s*\|\s*Time:\s*(.*?)\]\]/g;
+  /\[\[Source:\s*(.*?)\s*\|\s*Type:\s*(.*?)\s*\|\s*Page:\s*(.*?)\s*\|\s*Time:\s*(.*?)(?:\s*\|\s*VideoId:\s*(.*?))?(?:\s*\|\s*Text:\s*([\s\S]*?))?\]\]/g;
 
 const CITATION_LINK_PREFIX = "https://citation.internal/";
+
+/**
+ * Builds a URL with a "Scroll To Text Fragment" hash so Chrome/Edge
+ * highlights and scrolls to the matching passage on load.
+ * Falls back to the plain URL when there's nothing to match on.
+ */
+function buildTextFragmentUrl(baseUrl: string, rawText?: string): string {
+  if (!rawText) return baseUrl;
+
+  const cleaned = rawText
+    .replace(/\[\[Source:.*?\]\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return baseUrl;
+
+  const WORD_WINDOW = 4;       // words taken from each end for long passages
+  const MAX_INLINE_WORDS = 10; // below this, match the whole phrase verbatim
+
+  const words = cleaned.split(" ");
+
+  const fragmentValue =
+    words.length <= MAX_INLINE_WORDS
+      ? encodeFragmentPart(cleaned)
+      : `${encodeFragmentPart(words.slice(0, WORD_WINDOW).join(" "))},${encodeFragmentPart(
+          words.slice(-WORD_WINDOW).join(" ")
+        )}`;
+
+  const [urlWithoutHash, existingHash] = baseUrl.split("#");
+  const hashPrefix = existingHash ? `#${existingHash}` : "#";
+
+  return `${urlWithoutHash}${hashPrefix}:~:text=${fragmentValue}`;
+}
+
+/**
+ * encodeURIComponent already escapes "," and "&" (spec-reserved delimiters).
+ * It leaves "-" untouched, but "-" is also a reserved delimiter (prefix-,/,-suffix),
+ * so it needs an extra pass.
+ */
+function encodeFragmentPart(text: string): string {
+  return encodeURIComponent(text).replace(/-/g, "%2D");
+}
 
 function preprocessCitations(text: string) {
   const regex = new RegExp(CITATION_REGEX.source, "g");
 
   return text.replace(
     regex,
-    (_match, sourceName, type, page, timestamp) => {
+    (_match, sourceName, type, page, timestamp, videoId, rawText) => {
       const payload = encodeURIComponent(
-        JSON.stringify({ sourceName, type, page, timestamp })
+        JSON.stringify({
+          sourceName,
+          type,
+          page,
+          timestamp,
+          videoId: videoId?.trim() || undefined,
+          rawText: rawText?.trim() || undefined,
+        })
       );
 
       return `[${sourceName}](${CITATION_LINK_PREFIX}${payload})`;
@@ -82,18 +134,31 @@ function makeCitationLink(onCitationClick?: (c: ParsedCitation) => void) {
     href,
     children,
     ...props
-  }: JSX.IntrinsicElements["a"] & { node?: Element }) {
+  }: ComponentProps<"a"> & { node?: HastElement }) {
     if (href?.startsWith(CITATION_LINK_PREFIX)) {
       const citation: ParsedCitation = JSON.parse(
         decodeURIComponent(href.slice(CITATION_LINK_PREFIX.length))
       );
 
+      const handleClick = () => {
+        if (citation.type === "website") {
+          const baseUrl = citation.sourceUrl ?? citation.sourceName;
+          if (!baseUrl) return;
+          window.open(
+            buildTextFragmentUrl(baseUrl, citation.rawText),
+            "_blank",
+            "noopener,noreferrer"
+          );
+          return; // website citations never open the panel
+        }
+        onCitationClick?.(citation);
+      };
+
       return (
         <button
           type="button"
-          onClick={() => onCitationClick?.(citation)}
+          onClick={handleClick}
           className="mx-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
-          {...props}
         >
           {citation.sourceName}
           {citation.page && citation.page !== "" && (

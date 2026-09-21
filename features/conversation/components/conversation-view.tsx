@@ -1,3 +1,4 @@
+//clerio_notebook\features\conversation\components\conversation-view.tsx
 "use client";
 
 import React, { useMemo, useState } from "react";
@@ -130,7 +131,7 @@ export const ConversationView = ({
 
       {/* ── Right: Citation viewer ──────── */}
       {activeCitation && (
-        <div className="w-80 xl:w-96 shrink-0 border-l bg-muted/10 flex flex-col h-full">
+        <div className="w-80 xl:w-xl shrink-0 border-l bg-muted/10 flex flex-col h-full">
           <CitationViewer
             citation={activeCitation}
             onClose={() => setActiveCitation(null)}
