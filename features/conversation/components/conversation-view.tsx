@@ -1,7 +1,6 @@
-//clerio_notebook\features\conversation\components\conversation-view.tsx
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
@@ -21,6 +20,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { useConversations } from "@/features/conversation/hooks/use-conversation";
+import { useSources } from "@/features/sources/hooks/use-sources";
+import { useActiveNotebook } from "@/features/conversation/context/active-notebook-context";
 import { queryKeys } from "@/features/conversation/utils/query-keys";
 import { ChatEmpty } from "@/features/conversation/components/chat-empty";
 import { ChatMessages, type ParsedCitation } from "@/features/conversation/components/chat-messages";
@@ -38,8 +39,16 @@ export const ConversationView = ({
 }: ConversationViewProps) => {
   const queryClient = useQueryClient();
   const { data: conversations } = useConversations();
+  const { data: sources } = useSources(conversationId);
+  const { setActiveId } = useActiveNotebook();
   const pathname = usePathname();
   const [activeCitation, setActiveCitation] = useState<ParsedCitation | null>(null);
+
+  // Inform context of the active conversation ID
+  useEffect(() => {
+    setActiveId(conversationId);
+    return () => setActiveId(null);
+  }, [conversationId, setActiveId]);
 
   const transport = useMemo(
     () =>
@@ -64,11 +73,16 @@ export const ConversationView = ({
     onError: (error) => toast.error(error.message),
   });
 
-  React.useEffect(() => {
-    if (pathname === "/app" && messages.length > 0) {
+  // Seamlessly transition URL from /app to /app/c/[id] on first message or source upload
+  useEffect(() => {
+    const hasActivity = messages.length > 0 || (sources && sources.length > 0);
+    if (pathname === "/app" && hasActivity) {
       window.history.replaceState(null, "", `/app/c/${conversationId}`);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.conversations.all,
+      });
     }
-  }, [messages.length, pathname, conversationId]);
+  }, [messages.length, sources, pathname, conversationId, queryClient]);
 
   const currentConv = conversations?.find((item) => item.id === conversationId);
   const title = currentConv?.title ?? "New Notebook";

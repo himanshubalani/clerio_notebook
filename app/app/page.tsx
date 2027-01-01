@@ -1,14 +1,18 @@
-import { createConversation } from "@/features/conversation/actions/conversation-actions";
-import { redirect } from "next/navigation";
+import { ConversationView } from "@/features/conversation/components/conversation-view";
+import { generateId } from "ai";
 
 /**
- * New notebook page — immediately creates a DB record and redirects 
- * so the Sidebar has a real ID to attach sources to.
+ * New notebook page — generates a temporary in-memory ID.
+ * Database record is ONLY created when the user uploads a source or sends a message.
  */
-export default async function NewNotebookPage() {
-  // Create a blank conversation in the database immediately
-  const newNotebook = await createConversation("New Notebook");
-  
-  // Immediately redirect to the real URL so the Sidebar can mount the Sources panel
-  redirect(`/app/c/${newNotebook.id}`);
+export default function NewNotebookPage() {
+  const tempId = generateId();
+
+  return (
+    <ConversationView
+      key={tempId}
+      conversationId={tempId}
+      initialMessages={[]}
+    />
+  );
 }

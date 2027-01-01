@@ -12,13 +12,9 @@ import {
   Trash2Icon,
   BookOpenIcon,
 } from "lucide-react";
-import { 
-  Sun, 
-  Moon 
-} from "@phosphor-icons/react"; // Imported Phosphor icons
+import { Sun, Moon } from "@phosphor-icons/react";
 import { UserButton } from "@clerk/nextjs";
 import { useTheme } from "@teispace/next-themes";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,6 +42,7 @@ import {
   useDeleteConversation,
   useUpdateConversation,
 } from "@/features/conversation/hooks/use-conversation";
+import { useActiveNotebook } from "@/features/conversation/context/active-notebook-context";
 import { cn } from "@/lib/utils";
 
 type Conversation = NonNullable<
@@ -54,10 +51,14 @@ type Conversation = NonNullable<
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const { activeId: contextActiveId } = useActiveNotebook();
   const { data: conversations, isLoading } = useConversations();
-  const activeId = pathname.startsWith("/app/c/")
+
+  const urlActiveId = pathname.startsWith("/app/c/")
     ? pathname.split("/")[3]
     : undefined;
+
+  const currentActiveId = urlActiveId || contextActiveId || undefined;
 
   return (
     <Sidebar collapsible="icon" variant="inset">
@@ -67,9 +68,10 @@ export function AppSidebar() {
             <SidebarMenuButton
               size="lg"
               className="font-semibold tracking-tight"
+              tooltip="Clerio Notebook"
               render={<Link href="/app" />}
             >
-              <span className="flex size-8 items-center justify-center rounded-md bg-primary/10">
+              <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 shrink-0">
                 <BookOpenIcon className="size-4 text-primary" />
               </span>
               <span className="group-data-[collapsible=icon]:hidden">
@@ -77,7 +79,7 @@ export function AppSidebar() {
               </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
+          <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
             <SidebarMenuButton tooltip="New notebook" render={<Link href="/app" />}>
               <PlusIcon />
               <span>New Notebook</span>
@@ -85,22 +87,26 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
+
       <SidebarContent>
-        {/* Render sources only if we are inside a notebook */}
-        {activeId && <SourcesSidebar conversationId={activeId} />}
-        <SidebarGroup>
+        {/* Render sources for active or newly drafted notebook */}
+        {currentActiveId && <SourcesSidebar conversationId={currentActiveId} />}
+
+        {/* Hide recent notebooks list when sidebar is collapsed */}
+        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
           <SidebarGroupLabel>Recent Notebooks</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <ChatList
                 conversations={conversations}
                 isLoading={isLoading}
-                activeId={activeId}
+                activeId={urlActiveId}
               />
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+
       <SidebarFooter>
         <SidebarFooterMenu />
       </SidebarFooter>
@@ -163,6 +169,11 @@ function ChatItem({
     isActive ? conversation.id : undefined
   );
 
+  const displayTitle =
+    conversation.title.length > 20
+      ? `${conversation.title.slice(0, 20)}...`
+      : conversation.title;
+
   function handleRename() {
     const next = window.prompt("Rename notebook", conversation.title);
     if (!next || next.trim() === conversation.title) return;
@@ -177,7 +188,7 @@ function ChatItem({
         render={<Link href={`/app/c/${conversation.id}`} />}
         className={cn(isActive && "font-medium")}
       >
-        <span className="truncate">{conversation.title}</span>
+        <span className="truncate">{displayTitle}</span>
       </SidebarMenuButton>
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -224,30 +235,26 @@ function SidebarFooterMenu() {
 
   return (
     <SidebarMenu>
+      {/* Dark / Light mode icon toggle */}
       <SidebarMenuItem>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start gap-2 text-xs"
+        <SidebarMenuButton
+          tooltip={resolvedTheme === "dark" ? "Light Mode" : "Dark Mode"}
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >
-          {/* Conditional rendering for icons with a screen-reader friendly label */}
           {resolvedTheme === "dark" ? (
-            <>
-              <Sun size={16} weight="regular" />
-              <span>Light Mode</span>
-            </>
+            <Sun size={16} weight="regular" className="shrink-0" />
           ) : (
-            <>
-              <Moon size={16} weight="regular" />
-              <span>Dark Mode</span>
-            </>
+            <Moon size={16} weight="regular" className="shrink-0" />
           )}
-        </Button>
+          <span className="group-data-[collapsible=icon]:hidden">
+            {resolvedTheme === "dark" ? "Light Mode" : "Dark Mode"}
+          </span>
+        </SidebarMenuButton>
       </SidebarMenuItem>
+
+      {/* User profile avatar */}
       <SidebarMenuItem>
-        <div className="flex items-center gap-2 px-1 py-1.5">
+        <div className="flex items-center gap-2 px-1.5 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
           <UserButton
             appearance={{
               elements: { avatarBox: "size-8" },

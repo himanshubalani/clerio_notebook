@@ -6,7 +6,6 @@ import { SiYoutube } from "react-icons/si";
 import {
   PlusIcon,
   FileTextIcon,
-  PlayCircleIcon,
   GlobeIcon,
   FileIcon,
   Loader2Icon,
@@ -72,7 +71,7 @@ function AddSourceDialog({ conversationId, onClose }: AddSourceDialogProps) {
 
   const acceptedTypes = ".pdf,.txt,.vtt,.ppt,.pptx,.md";
 
-async function uploadFile(file: File) {
+  async function uploadFile(file: File) {
     setIsUploading(true);
     try {
       const form = new FormData();
@@ -86,9 +85,7 @@ async function uploadFile(file: File) {
         throw new Error(data.error ?? "Upload failed");
       }
       
-      // Tell React Query to immediately fetch the new source and start polling
       queryClient.invalidateQueries({ queryKey: queryKeys.sources.byConversation(conversationId) });
-
       toast.success(`"${file.name}" is being indexed`);
       onClose();
     } catch (err) {
@@ -113,9 +110,7 @@ async function uploadFile(file: File) {
         throw new Error(data.error ?? "Failed to add YouTube source");
       }
 
-      // Invalidate cache
       queryClient.invalidateQueries({ queryKey: queryKeys.sources.byConversation(conversationId) });
-
       toast.success("YouTube video is being indexed");
       onClose();
     } catch (err) {
@@ -140,9 +135,7 @@ async function uploadFile(file: File) {
         throw new Error(data.error ?? "Failed to add website");
       }
 
-      // Invalidate cache
       queryClient.invalidateQueries({ queryKey: queryKeys.sources.byConversation(conversationId) });
-
       toast.success("Website is being indexed");
       onClose();
     } catch (err) {
@@ -246,11 +239,14 @@ function SourceListItem({ source, conversationId }: { source: SourceItem; conver
   const deleteSource = useDeleteSource(conversationId);
   const Icon = SOURCE_TYPE_ICONS[source.type] ?? FileIcon;
 
+  const displayName =
+    source.name.length > 20 ? `${source.name.slice(0, 20)}...` : source.name;
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton tooltip={source.name} className="pointer-events-none">
         <Icon className="text-muted-foreground shrink-0" size={14} />
-        <span className="truncate flex-1">{source.name}</span>
+        <span className="truncate flex-1">{displayName}</span>
         <span className="shrink-0 group-hover/menu-item:opacity-0 transition-opacity">
           <StatusBadge status={source.status} />
         </span>
@@ -274,27 +270,42 @@ export function SourcesSidebar({ conversationId }: { conversationId: string }) {
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel className="flex items-center justify-between">
-        Sources
-        <Dialog open={open} onOpenChange={setOpen}>
-  {/* Apply the classes directly to the Trigger, remove the inner <button> */}
-  <DialogTrigger className="text-muted-foreground hover:text-foreground cursor-pointer transition-colors p-1 -mr-2 rounded">
-    <PlusIcon size={14} />
-  </DialogTrigger>
-  <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add a source</DialogTitle>
-            </DialogHeader>
-            <AddSourceDialog conversationId={conversationId} onClose={() => setOpen(true)} />
-          </DialogContent>
-        </Dialog>
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {/* Expanded Header with Plus icon */}
+        <SidebarGroupLabel className="flex items-center justify-between group-data-[collapsible=icon]:hidden">
+          Sources
+          <DialogTrigger className="text-muted-foreground hover:text-foreground cursor-pointer transition-colors p-1 -mr-2 rounded">
+            <PlusIcon size={14} />
+          </DialogTrigger>
+        </SidebarGroupLabel>
+
+        {/* Collapsed Add Source Button (Visible only when sidebar is collapsed) */}
+        <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+          <SidebarMenuItem>
+            <DialogTrigger className="w-full">
+              <SidebarMenuButton tooltip="Add source">
+                <PlusIcon size={16} />
+                <span className="group-data-[collapsible=icon]:hidden">Add source</span>
+              </SidebarMenuButton>
+            </DialogTrigger>
+          </SidebarMenuItem>
+        </SidebarMenu>
+
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a source</DialogTitle>
+          </DialogHeader>
+          <AddSourceDialog conversationId={conversationId} onClose={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+
+      {/* Hide source items when collapsed */}
+      <SidebarGroupContent className="group-data-[collapsible=icon]:hidden">
         <SidebarMenu>
           {isLoading ? (
-             Array.from({ length: 2 }).map((_, i) => (
-                <SidebarMenuItem key={i}><Skeleton className="h-8 w-full" /></SidebarMenuItem>
-             ))
+            Array.from({ length: 2 }).map((_, i) => (
+              <SidebarMenuItem key={i}><Skeleton className="h-8 w-full" /></SidebarMenuItem>
+            ))
           ) : !sources?.length ? (
             <p className="text-xs text-muted-foreground px-2 py-2 text-center">No sources yet.</p>
           ) : (

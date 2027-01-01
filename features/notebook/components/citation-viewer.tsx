@@ -1,8 +1,18 @@
-//clerio_notebook\features\notebook\components\citation-viewer.tsx
 "use client";
 
-import { XIcon, ExternalLinkIcon } from "lucide-react";
+import { useState, useEffect } from "react";
+import {
+  XIcon,
+  ExternalLinkIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  GlobeIcon,
+  FileIcon,
+} from "lucide-react";
+import { SiYoutube } from "react-icons/si";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { ParsedCitation } from "@/features/conversation/components/chat-messages";
 import { useSources } from "@/features/sources/hooks/use-sources";
@@ -27,41 +37,12 @@ function formatTimestamp(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function extractVideoId(value: string): string | null {
-  if (!value) return null;
-
-  const trimmed = value.trim();
-
-  // Already looks like a YouTube video ID
-  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) {
-    return trimmed;
-  }
-
-  try {
-    const url = new URL(trimmed);
-
-    // youtube.com/watch?v=...
-    if (url.hostname.includes("youtube.com")) {
-      const id = url.searchParams.get("v")?.trim();
-
-      if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) {
-        return id;
-      }
-    }
-
-    // youtu.be/VIDEO_ID
-    if (url.hostname === "youtu.be") {
-      const id = url.pathname.slice(1).split("/")[0]?.trim();
-
-      if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) {
-        return id;
-      }
-    }
-  } catch {
-    // Not a URL
-  }
-
-  return null;
+function SourceTypeIcon({ type }: { type: ParsedCitation["type"] }) {
+  const cls = "size-4 text-muted-foreground shrink-0";
+  if (type === "pdf") return <FileTextIcon className={cls} />;
+  if (type === "youtube") return <SiYoutube className={cls} color="#FF0000" />;
+  if (type === "website") return <GlobeIcon className={cls} />;
+  return <FileIcon className={cls} />;
 }
 
 export function CitationViewer({
@@ -70,26 +51,74 @@ export function CitationViewer({
   className,
   conversationId,
 }: CitationViewerProps) {
-  // Use DB cache to look up the actual URL for this file (public/uploads/...)
   const { data: sources } = useSources(conversationId);
-  const matchedSource = sources?.find(s => s.name === citation.sourceName);
+  const matchedSource = sources?.find((s) => s.name === citation.sourceName);
+
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [numPages, setNumPages] = useState<number | null>(null);
+  const [pageInput, setPageInput] = useState<string>("1");
+  const [editingPage, setEditingPage] = useState(false);
+
+  useEffect(() => {
+    if (citation.type === "pdf") {
+      const p = citation.page && citation.page !== "" ? Number(citation.page) : 1;
+      setCurrentPage(p);
+      setPageInput(String(p));
+    }
+  }, [citation]);
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  function onDocumentLoadSuccess({ numPages }: { numPages: number }) {
+    setNumPages(numPages);
+  }
+
+  function commitPageInput() {
+    const parsed = Number(pageInput);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      const clamped = numPages ? Math.min(parsed, numPages) : parsed;
+      setCurrentPage(clamped);
+    } else {
+      setPageInput(String(currentPage));
+    }
+    setEditingPage(false);
+  }
 
   const timestampSecs = citation.timestamp ? Number(citation.timestamp) : undefined;
-  const formattedTime = timestampSecs != null && !Number.isNaN(timestampSecs) ? formatTimestamp(timestampSecs) : citation.timestamp || undefined;
+  const formattedTime =
+    timestampSecs != null && !Number.isNaN(timestampSecs)
+      ? formatTimestamp(timestampSecs)
+      : citation.timestamp || undefined;
+
+  const fileUrl =
+    citation.type === "pdf"
+      ? matchedSource?.url ?? `/uploads/${encodeURIComponent(citation.sourceName)}`
+      : undefined;
+
+  const externalHref =
+    citation.type === "pdf"
+      ? `${fileUrl}#page=${currentPage}`
+      : citation.type === "youtube" && citation.videoId
+      ? timestampSecs != null && !Number.isNaN(timestampSecs)
+        ? `https://www.youtube.com/watch?v=${citation.videoId}&t=${timestampSecs}s`
+        : `https://www.youtube.com/watch?v=${citation.videoId}`
+      : citation.type === "website"
+      ? citation.sourceName
+      : undefined;
 
   const renderViewer = () => {
-    if (citation.type === "pdf") {
-      const page = citation.page && citation.page !== "" ? Number(citation.page) : 1;
-      const fileUrl = matchedSource?.url ?? `/uploads/${encodeURIComponent(citation.sourceName)}`;
-
+    if (citation.type === "pdf" && fileUrl) {
       return (
-        <div className="w-full h-full overflow-auto flex justify-center bg-zinc-100 dark:bg-zinc-800">
+        <div className="w-full h-full overflow-auto flex justify-center bg-zinc-100 dark:bg-zinc-800 p-2">
           <Document
             file={fileUrl}
+            onLoadSuccess={onDocumentLoadSuccess}
             loading={<div className="p-6 text-sm text-muted-foreground">Loading PDF…</div>}
             error={<div className="p-6 text-sm text-destructive">Failed to load PDF.</div>}
           >
-            <Page pageNumber={page} renderTextLayer renderAnnotationLayer />
+            <Page pageNumber={currentPage} renderTextLayer renderAnnotationLayer />
           </Document>
         </div>
       );
@@ -97,34 +126,13 @@ export function CitationViewer({
 
     if (citation.type === "youtube") {
       const videoId = citation.videoId;
-
       if (!videoId) {
-        console.warn("YOUTUBE CITATION: Missing videoId", {
-          sourceName: citation.sourceName,
-          videoId: citation.videoId,
-          timestamp: citation.timestamp,
-        });
-        return (
-          <div className="p-6 text-sm text-destructive">
-            Invalid YouTube video ID.
-          </div>
-        );
+        return <div className="p-6 text-sm text-destructive">Invalid YouTube video ID.</div>;
       }
-
-      console.log("YOUTUBE CITATION:", {
-        sourceName: citation.sourceName,
-        videoId: citation.videoId,
-        timestamp: citation.timestamp,
-      });
-
-      const embedUrl = new URL(
-        `https://www.youtube.com/embed/${videoId}`
-      );
-
+      const embedUrl = new URL(`https://www.youtube.com/embed/${videoId}`);
       if (timestampSecs != null && !Number.isNaN(timestampSecs)) {
         embedUrl.searchParams.set("start", String(timestampSecs));
       }
-
       return (
         <iframe
           src={embedUrl.toString()}
@@ -143,7 +151,9 @@ export function CitationViewer({
           <ExternalLinkIcon className="size-10 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">Open the website in a new tab to view the content.</p>
           <Button variant="outline" size="sm">
-            <a href={citation.sourceName} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <a href={citation.sourceName} target="_blank" rel="noopener noreferrer">
+              Open in new tab
+            </a>
           </Button>
         </div>
       );
@@ -158,66 +168,104 @@ export function CitationViewer({
 
   return (
     <div className={cn("flex flex-col h-full", className)}>
-      <div className="flex items-center justify-between p-4 border-b bg-background shrink-0">
-        <div className="min-w-0">
-          <h3 className="font-medium text-sm truncate">{citation.sourceName}</h3>
-          <p className="text-xs text-muted-foreground">
-            {citation.type === "pdf" && citation.page ? `Page ${citation.page}` : formattedTime ? `Timestamp: ${formattedTime}` : citation.type}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {citation.type === "pdf" && (
-            (() => {
-              const page = citation.page && citation.page !== "" ? citation.page : "1";
-              const fileUrl = matchedSource?.url ?? `/uploads/${encodeURIComponent(citation.sourceName)}`;
-              return (
-                <Button variant="ghost" size="icon-sm">
-                  <a href={`${fileUrl}#page=${page}`} target="_blank" rel="noopener noreferrer" title={`Open ${citation.sourceName} page ${page} in new tab`}>
-                    <ExternalLinkIcon size={16} />
-                  </a>
-                </Button>
-              );
-            })()
-          )}
+      {/* Unified header: identity + page controls + actions, one row */}
+      <div className="flex items-center gap-3 px-3 py-2 border-b bg-background shrink-0">
+        <SourceTypeIcon type={citation.type} />
 
-          {citation.type === "youtube" && citation.videoId && (
-            <Button variant="ghost" size="icon-sm">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-medium text-sm truncate leading-tight">{citation.sourceName}</h3>
+          {citation.type !== "pdf" && (
+            <p className="text-xs text-muted-foreground leading-tight">
+              {formattedTime ? `Timestamp ${formattedTime}` : citation.type}
+            </p>
+          )}
+        </div>
+
+        {citation.type === "pdf" && (
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="h-7 w-7"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous page"
+            >
+              <ChevronLeftIcon size={14} />
+            </Button>
+
+            {editingPage ? (
+              <Input
+                autoFocus
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={commitPageInput}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitPageInput();
+                  if (e.key === "Escape") {
+                    setPageInput(String(currentPage));
+                    setEditingPage(false);
+                  }
+                }}
+                className="h-7 w-12 text-xs text-center px-1"
+              />
+            ) : (
+              <button
+                onClick={() => setEditingPage(true)}
+                className="text-xs font-medium tabular-nums px-1.5 h-7 rounded hover:bg-muted transition-colors"
+                title="Click to jump to a page"
+              >
+                {currentPage} / {numPages ?? "–"}
+              </button>
+            )}
+
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="h-7 w-7"
+              disabled={numPages === null || currentPage >= numPages}
+              onClick={() => setCurrentPage((p) => Math.min(numPages || p + 1, p + 1))}
+              aria-label="Next page"
+            >
+              <ChevronRightIcon size={14} />
+            </Button>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1 shrink-0">
+          {externalHref && (
+            <Button variant="ghost" size="icon-sm" className="h-7 w-7">
               <a
-                href={
-                  timestampSecs != null && !Number.isNaN(timestampSecs)
-                    ? `https://www.youtube.com/watch?v=${citation.videoId}&t=${timestampSecs}s`
-                    : `https://www.youtube.com/watch?v=${citation.videoId}`
-                }
+                href={externalHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={`Open ${citation.sourceName} at ${
-                  formattedTime ?? "start"
-                } in YouTube`}
+                title={`Open ${citation.sourceName} in new tab`}
               >
                 <ExternalLinkIcon size={16} />
               </a>
             </Button>
           )}
-
-          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close citation panel">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="h-7 w-7"
+            onClick={onClose}
+            aria-label="Close citation panel"
+          >
             <XIcon size={16} />
           </Button>
         </div>
       </div>
 
-      <div className="flex-1 bg-zinc-50 dark:bg-zinc-900 overflow-hidden">
-        {renderViewer()}
-      </div>
+      <div className="flex-1 bg-zinc-50 dark:bg-zinc-900 overflow-hidden">{renderViewer()}</div>
 
       {citation.rawText && (
-        <div className="h-[30%] min-h-[120px] p-4 overflow-y-auto border-t bg-background text-sm">
+        <div className="h-[20%] min-h-[80px] p-4 overflow-y-auto border-t bg-background text-sm">
           <p className="mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Extracted Segment
           </p>
           <p className="text-sm leading-relaxed italic text-foreground/80">
-            &ldquo;
-            {citation.rawText.replace(/\[\[Source:.*?\]\]/g, "").trim()}
-            &rdquo;
+            &ldquo;{citation.rawText.replace(/\[\[Source:.*?\]\]/g, "").trim()}&rdquo;
           </p>
         </div>
       )}
