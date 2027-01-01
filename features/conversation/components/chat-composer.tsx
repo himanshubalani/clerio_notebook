@@ -1,18 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, CheckIcon, GlobeIcon, SquareIcon } from "lucide-react";
 import {
   InputGroup,
-  InputGroupAddon,
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 type ChatComposerProps = {
-  onSend: (content: string) => Promise<void> | void;
+  onSend: (
+    content: string,
+    options: { webSearch: boolean }
+  ) => Promise<void> | void;
+  onStop?: () => void;
   isSending?: boolean;
   placeholder?: string;
   className?: string;
@@ -20,16 +22,20 @@ type ChatComposerProps = {
 };
 
 /**
- * Message input form with send button. Enter sends; Shift+Enter inserts a newline.
+ * Message input form with Web Search toggle and Send/Stop button.
+ * The textarea and toggle stay editable while streaming so users can draft
+ * their next prompt instead of staring at a locked input.
  */
 export function ChatComposer({
   onSend,
+  onStop,
   isSending = false,
   placeholder = "Ask your sources a question…",
   className,
   autoFocus = false,
 }: ChatComposerProps) {
   const [value, setValue] = React.useState("");
+  const [webSearch, setWebSearch] = React.useState(false);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
@@ -40,54 +46,92 @@ export function ChatComposer({
 
   async function handleSubmit(event?: React.FormEvent) {
     event?.preventDefault();
+    if (isSending) return; // keep the draft intact while streaming
+
     const content = value.trim();
-    if (!content || isSending) return;
+    if (!content) return;
 
     setValue("");
-    await onSend(content);
+    await onSend(content, { webSearch });
     textareaRef.current?.focus();
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      void handleSubmit();
+      if (!isSending) {
+        void handleSubmit();
+      }
     }
   }
 
-  const canSend = value.trim().length > 0 && !isSending;
+  const canSend = value.trim().length > 0;
 
   return (
     <form
       onSubmit={(event) => void handleSubmit(event)}
       className={cn("mx-auto w-full max-w-3xl px-4 pb-4 md:px-6", className)}
     >
-      <InputGroup className="h-auto min-h-14 rounded-3xl border-border/80 bg-background shadow-sm dark:bg-input/40">
+      <InputGroup className="flex-col items-stretch h-auto min-h-24 rounded-3xl border-border/80 bg-background shadow-sm dark:bg-input/40 has-[textarea]:items-stretch">
         <InputGroupTextarea
           ref={textareaRef}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          disabled={isSending}
+          placeholder={
+            webSearch ? "Ask your sources and search the web…" : placeholder
+          }
           rows={1}
-          className="max-h-48 min-h-12 py-3.5 pl-4 text-[15px] leading-relaxed"
+          className="max-h-48 min-h-12 px-4 pt-3.5 pb-1 text-[15px] leading-relaxed"
         />
-        <InputGroupAddon align="inline-end" className="pr-2 pb-2 self-end">
-          <InputGroupButton
-            type="submit"
-            size="icon-sm"
-            variant="default"
-            disabled={!canSend}
-            className="size-9 rounded-full"
-            aria-label="Send message"
+
+        {/* Bottom action row inside the input */}
+        <div className="flex items-center justify-between px-3 pb-2.5 pt-1">
+          <button
+            type="button"
+            aria-pressed={webSearch}
+            onClick={() => setWebSearch((prev) => !prev)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+              webSearch
+                ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15"
+                : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
           >
-            {isSending ? <Spinner /> : <ArrowUpIcon />}
-          </InputGroupButton>
-        </InputGroupAddon>
+            <GlobeIcon className="size-3.5" />
+            <span>Web search</span>
+            {webSearch && <CheckIcon className="size-3" />}
+          </button>
+
+          {isSending && onStop ? (
+            <InputGroupButton
+              type="button"
+              size="icon-sm"
+              variant="default"
+              onClick={onStop}
+              className="size-8 rounded-full"
+              aria-label="Stop generating"
+              title="Stop generating"
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              size="icon-sm"
+              variant="default"
+              disabled={!canSend}
+              className="size-8 rounded-full"
+              aria-label="Send message"
+            >
+              <ArrowUpIcon />
+            </InputGroupButton>
+          )}
+        </div>
       </InputGroup>
       <p className="mt-2 text-center text-xs text-muted-foreground">
-        Answers are grounded in your sources. Citations are clickable.
+        Clerio is outsourcing AI responses via OpenAI models and can make
+        mistakes, please verify responses.
       </p>
     </form>
   );

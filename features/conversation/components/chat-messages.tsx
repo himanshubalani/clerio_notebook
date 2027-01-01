@@ -34,6 +34,8 @@ import {
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { Loader } from "@/components/ai-elements/loader";
+import { ChatChainOfThought } from "@/components/ai-elements/chain-of-thought";
+import type { ClerioUIMessage } from "@/features/ai/types";
 import type { Element as HastElement } from "hast";
 
 export type ParsedCitation = {
@@ -47,7 +49,7 @@ export type ParsedCitation = {
 };
 
 type ChatMessagesProps = {
-  messages: UIMessage[];
+  messages: ClerioUIMessage[];
   status: ChatStatus;
   conversationId: string;
   onCitationClick?: (citation: ParsedCitation) => void;
@@ -339,60 +341,66 @@ export const MessageResponse = memo(
 MessageResponse.displayName = "MessageResponse";
 
 type ChatMessageItemProps = {
-  role: UIMessage["role"];
-  rawText: string;
-  messageId: string;
+  message: ClerioUIMessage;
   conversationId: string;
   isStreaming: boolean;
 };
 
 /**
- * Memoized per-message row. Props are primitives, so a streamed chunk only
- * re-renders the message whose text actually changed — not the whole thread.
- * Branch handling lives here so the callbacks stay stable per message.
+ * Memoized per-message row. The `message` object keeps a stable identity for
+ * unchanged messages across throttled stream updates, so a chunk only
+ * re-renders the message that grew — not the whole thread. Branch handling
+ * lives here so the callbacks stay stable per message.
  */
 const ChatMessageItem = memo(function ChatMessageItem({
-  role,
-  rawText,
-  messageId,
+  message,
   conversationId,
   isStreaming,
 }: ChatMessageItemProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
+  const rawText = message.parts
+    .filter((p) => p.type === "text")
+    .map((p) => p.text)
+    .join("");
+
   const handleBranch = useCallback(() => {
     startTransition(async () => {
       try {
-        const newId = await createBranch(conversationId, messageId);
+        const newId = await createBranch(conversationId, message.id);
         toast.success("Timeline branched!");
         router.push(`/app/c/${newId}`);
       } catch (err) {
         toast.error(`Failed to create branch - ${err}`);
       }
     });
-  }, [conversationId, messageId, router]);
+  }, [conversationId, message.id, router]);
 
   return (
-    <Message from={role}>
-      <MessageContent>
-        {role === "assistant" ? (
+    <Message from={message.role}>
+      {message.role === "assistant" && (
+        <ChatChainOfThought message={message} isStreaming={isStreaming} />
+      )}
+
+      {rawText && (
+        <MessageContent>
           <MessageResponse
-            components={CITATION_COMPONENTS}
+            components={message.role === "assistant" ? CITATION_COMPONENTS : undefined}
             mode={isStreaming ? "streaming" : "static"}
             isAnimating={isStreaming}
             animated={isStreaming}
           >
-            {preprocessCitations(rawText, isStreaming)}
+            {message.role === "assistant"
+              ? preprocessCitations(rawText, isStreaming)
+              : rawText}
           </MessageResponse>
-        ) : (
-          <MessageResponse mode="static">{rawText}</MessageResponse>
-        )}
-      </MessageContent>
+        </MessageContent>
+      )}
 
       <MessageActions
         className={`opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200 ${
-          role === "user" ? "justify-end" : "justify-start"
+          message.role === "user" ? "justify-end" : "justify-start"
         }`}
       >
         <CopyMessageButton text={rawText} />
@@ -424,12 +432,6 @@ export function ChatMessages({
       >
         <ConversationContent className="py-6">
           {messages.map((message, index) => {
-            const rawText = message.parts
-              .filter((p) => p.type === "text")
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              .map((p) => (p as any).text as string)
-              .join("");
-
             const isStreaming =
               status === "streaming" &&
               message.role === "assistant" &&
@@ -438,9 +440,7 @@ export function ChatMessages({
             return (
               <ChatMessageItem
                 key={message.id}
-                role={message.role}
-                rawText={rawText}
-                messageId={message.id}
+                message={message}
                 conversationId={conversationId}
                 isStreaming={isStreaming}
               />

@@ -1,7 +1,9 @@
 "use server";
 
 import { requireUser } from "@/features/auth/action/require-user";
+import { config } from "@/lib/config.js";
 import { prisma } from "@/lib/db";
+import { qdrant } from "@/lib/rag/qdrant.js";
 import { revalidatePath } from "next/cache";
 
 export type SourceItem = {
@@ -102,6 +104,12 @@ export async function deleteSource(sourceId: string): Promise<{ id: string }> {
   if (!existing || existing.conversation.userId !== user.id) {
     throw new Error("Source not found");
   }
+
+  await qdrant.delete(config.qdrant.collection, {
+    filter: {
+      must: [{ key: "sourceId", match: { value: sourceId } }],
+    },
+  });
 
   await prisma.source.delete({ where: { id: sourceId } });
   revalidatePath(`/app/c/${existing.conversationId}`);

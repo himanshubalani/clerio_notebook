@@ -22,6 +22,7 @@ import {
 import { useConversations } from "@/features/conversation/hooks/use-conversation";
 import { useSources } from "@/features/sources/hooks/use-sources";
 import { useActiveNotebook } from "@/features/conversation/context/active-notebook-context";
+import type { ClerioUIMessage } from "@/features/ai/types";
 import { queryKeys } from "@/features/conversation/utils/query-keys";
 import { ChatEmpty } from "@/features/conversation/components/chat-empty";
 import { ChatMessages, type ParsedCitation } from "@/features/conversation/components/chat-messages";
@@ -56,18 +57,22 @@ export const ConversationView = ({
 
   const transport = useMemo(
     () =>
-      new DefaultChatTransport({
+      new DefaultChatTransport<ClerioUIMessage>({
         api: "/api/chat",
-        prepareSendMessagesRequest: ({ id, messages }) => ({
-          body: { id, message: messages.at(-1) },
+        prepareSendMessagesRequest: ({ id, messages, body }) => ({
+          body: {
+            ...body,
+            id,
+            message: messages.at(-1),
+          },
         }),
       }),
     []
   );
 
-  const { messages, sendMessage, status } = useChat({
+  const { messages, sendMessage, status, stop } = useChat<ClerioUIMessage>({
     id: conversationId,
-    messages: initialMessages,
+    messages: initialMessages as ClerioUIMessage[],
     transport,
     throttle: 50,
     onFinish: () => {
@@ -142,8 +147,13 @@ export const ConversationView = ({
 
         {/* Composer */}
         <ChatComposer
-          onSend={(text) => { void sendMessage({ text }); }}
-          isSending={status !== "ready"}
+          onSend={(text, { webSearch }) => {
+            void sendMessage({ text }, { body: { webSearch } });
+          }}
+          onStop={() => {
+            void stop();
+          }}
+          isSending={status === "submitted" || status === "streaming"}
           autoFocus
         />
       </div>
