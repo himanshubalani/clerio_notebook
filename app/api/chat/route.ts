@@ -8,6 +8,7 @@ import { auth } from "@clerk/nextjs/server";
 import {
   convertToModelMessages,
   createIdGenerator,
+  createUIMessageStream,
   createUIMessageStreamResponse,
   stepCountIs,
   streamText,
@@ -78,30 +79,26 @@ export async function POST(req: Request) {
       .catch((e) => console.error("Failed to generate notebook title:", e));
   }
 
-  // 3. RAG retrieval
-  let ragSystemPrompt = conversation.systemPrompt ?? "";
+  // 3. RAG retrieval — kicked off immediately but NOT awaited here. The stream
+  // response below is returned right away, so the client leaves the "pending
+  // spinner" state as soon as the response headers flush instead of waiting
+  // for retrieval (embeddings + rerank + vector searches) to finish.
+  const ragPromise: Promise<Awaited<ReturnType<typeof retrieveChunks>> | null> =
+    userText.trim()
+      ? retrieveChunks(userText, id).catch((ragErr) => {
+          console.error("RAG retrieval failed (falling back to base LLM):", ragErr);
+          return null;
+        })
+      : Promise.resolve(null);
 
-  if (userText.trim()) {
-    try {
-      const { chunks } = (await retrieveChunks(userText, id)) as {
-        chunks: Array<{
-          text: string;
-          source: string | null;
-          chunkIndex: number | null;
-          bestScore: number;
-          rrfScore: number;
-          matchedBy: string[];
-          metadata?: {
-            page?: number;
-            timestamp?: number;
-            videoId?: string;
-            sourceUrl?: string;
-            sourceTitle?: string;
-            thumbnail?: string;
-            type?: string;
-          };
-        }>;
-      };
+  const maxOutputTokens = Number.parseInt(process.env.MAX_TOKENS ?? "", 10);
+
+  const uiStream = createUIMessageStream({
+    execute: async ({ writer }) => {
+      let ragSystemPrompt = conversation.systemPrompt ?? "";
+
+      const retrieved = await ragPromise;
+      const chunks = retrieved?.chunks ?? [];
 
       if (chunks.length > 0) {
         const contextBlock = chunks
@@ -153,37 +150,42 @@ The user's name is ${user.firstName ?? "there"}.
 
 Context:
 ${contextBlock}`;
+      } else if (userText.trim() && retrieved === null && !ragSystemPrompt) {
+        // Retrieval failed with no stored system prompt to fall back to.
+        ragSystemPrompt = `You are Clerio Notebook, an expert research assistant. The user is ${user.firstName ?? "there"}.`;
       }
-    } catch (ragErr) {
-      console.error("RAG retrieval failed (falling back to base LLM):", ragErr);
-      ragSystemPrompt =
-        ragSystemPrompt ||
-        `You are Clerio Notebook, an expert research assistant. The user is ${user.firstName ?? "there"}.`;
-    }
-  }
 
-  const maxOutputTokens = Number.parseInt(process.env.MAX_TOKENS ?? "", 10);
+      const result = streamText({
+        model: getChatModel(conversation.model),
+        system: ragSystemPrompt,
+        messages: await convertToModelMessages(messages),
+        maxOutputTokens: Number.isFinite(maxOutputTokens) ? maxOutputTokens : 2048,
+        stopWhen: stepCountIs(3),
+      });
 
-  const result = streamText({
-    model: getChatModel(conversation.model),
-    system: ragSystemPrompt,
-    messages: await convertToModelMessages(messages),
-    maxOutputTokens: Number.isFinite(maxOutputTokens) ? maxOutputTokens : 2048,
-    stopWhen: stepCountIs(3),
+      writer.merge(
+        toUIMessageStream({
+          stream: result.stream,
+          originalMessages: messages,
+          generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
+          onEnd: async ({ messages: finalMessages }) => {
+            try {
+              await saveChatMessages(id, finalMessages, { updateTitle: false });
+            } catch (error) {
+              console.error("Failed to save final messages:", error);
+            }
+          },
+        })
+      );
+    },
   });
 
   return createUIMessageStreamResponse({
-    stream: toUIMessageStream({
-      stream: result.stream,
-      originalMessages: messages,
-      generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
-      onEnd: async ({ messages: finalMessages }) => {
-        try {
-          await saveChatMessages(id, finalMessages, { updateTitle: false });
-        } catch (error) {
-          console.error("Failed to save final messages:", error);
-        }
-      },
-    }),
+    stream: uiStream,
+    headers: {
+      // Prevent intermediary/proxy buffering from stalling SSE delivery.
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
   });
 }

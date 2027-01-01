@@ -14,9 +14,9 @@ export type ConversationProps = ComponentProps<typeof StickToBottom>;
 /** Auto-scrolling chat container that sticks to the latest message. */
 export const Conversation = ({ className, ...props }: ConversationProps) => (
   <StickToBottom
-    className={cn("relative flex-1 overflow-y-hidden", className)}
-    initial="smooth"
-    resize="smooth"
+    className={cn("relative flex-1 min-h-0 overflow-y-hidden", className)}
+    initial="instant"
+    resize="instant"
     role="log"
     {...props}
   />

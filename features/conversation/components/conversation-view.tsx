@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useCallback, useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
@@ -44,6 +44,10 @@ export const ConversationView = ({
   const pathname = usePathname();
   const [activeCitation, setActiveCitation] = useState<ParsedCitation | null>(null);
 
+  const handleCitationClick = useCallback((citation: ParsedCitation) => {
+    setActiveCitation(citation);
+  }, []);
+
   // Inform context of the active conversation ID
   useEffect(() => {
     setActiveId(conversationId);
@@ -65,6 +69,7 @@ export const ConversationView = ({
     id: conversationId,
     messages: initialMessages,
     transport,
+    throttle: 50,
     onFinish: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.conversations.all,
@@ -131,7 +136,7 @@ export const ConversationView = ({
             messages={messages}
             status={status}
             conversationId={conversationId}
-            onCitationClick={(citation) => setActiveCitation(citation)}
+            onCitationClick={handleCitationClick}
           />
         )}
 

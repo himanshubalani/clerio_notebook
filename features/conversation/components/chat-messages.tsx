@@ -1,6 +1,14 @@
 "use client";
 
-import { useTransition } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useTransition,
+  type ComponentProps,
+  type HTMLAttributes,
+} from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { type ChatStatus, type UIMessage } from "ai";
@@ -23,10 +31,9 @@ import { Streamdown } from "streamdown";
 import {
   Conversation,
   ConversationContent,
+  ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { Loader } from "@/components/ai-elements/loader";
-import type { ComponentProps, HTMLAttributes } from "react";
-import { memo } from "react";
 import type { Element as HastElement } from "hast";
 
 export type ParsedCitation = {
@@ -45,6 +52,17 @@ type ChatMessagesProps = {
   conversationId: string;
   onCitationClick?: (citation: ParsedCitation) => void;
 };
+
+/**
+ * Holds the (stable) citation click handler so `CitationLink` never needs it
+ * as a prop. This keeps the Streamdown `components` map referentially stable
+ * across every streamed chunk, preserving its block-level memoization.
+ */
+const CitationClickContext = createContext<
+  (citation: ParsedCitation) => void
+>(() => {});
+
+const noopCitationClick = () => {};
 
 const CITATION_REGEX =
   /\[\[Source:\s*(.*?)\s*\|\s*Type:\s*(.*?)\s*\|\s*Page:\s*(.*?)\s*\|\s*Time:\s*(.*?)(?:\s*\|\s*VideoId:\s*(.*?))?(?:\s*\|\s*Url:\s*(.*?))?(?:\s*\|\s*Text:\s*([\s\S]*?))?\]\]/g;
@@ -97,10 +115,17 @@ export function buildTextFragmentUrl(baseUrl: string, rawText?: string): string 
   return `${urlWithoutHash}${hashPrefix}:~:text=${fragmentValue}`;
 }
 
-function preprocessCitations(text: string) {
+/**
+ * Replaces closed `[[Source: ...]]` citations with markdown links and, while
+ * a message is still streaming, strips a trailing unclosed citation marker.
+ * Without this, the partially streamed `[[Source: ... | Type: ...` payload
+ * renders as raw text and then suddenly collapses into a citation pill,
+ * resizing the container mid-stream and yanking the scroll position.
+ */
+function preprocessCitations(text: string, isStreaming: boolean) {
   const regex = new RegExp(CITATION_REGEX.source, "g");
 
-  return text.replace(
+  let output = text.replace(
     regex,
     (_match, sourceName, type, page, timestamp, videoId, url, rawText) => {
       const payload = encodeURIComponent(
@@ -118,74 +143,91 @@ function preprocessCitations(text: string) {
       return `[${sourceName?.trim() || "Source"}](${CITATION_LINK_PREFIX}${payload})`;
     }
   );
+
+  if (isStreaming) {
+    // Drop the trailing unclosed marker (an unclosed `[[Source:` followed by
+    // no `]]` before end-of-text). Tempered pattern so earlier, complete
+    // citations that contain `]]` are never matched.
+    output = output.replace(/\[\[Source:(?:(?!\]\])[\s\S])*$/, "");
+  }
+
+  return output;
 }
 
-function makeCitationLink(onCitationClick?: (c: ParsedCitation) => void) {
-  return function CitationLink({
-    href,
-    children,
-    ...props
-  }: ComponentProps<"a"> & { node?: HastElement }) {
-    if (href?.startsWith(CITATION_LINK_PREFIX)) {
-      const citation: ParsedCitation = JSON.parse(
-        decodeURIComponent(href.slice(CITATION_LINK_PREFIX.length))
-      );
+/**
+ * Citation link renderer. Defined once at module scope and referenced from a
+ * stable `components` map so Streamdown's memoized blocks keep their element
+ * identity across streamed tokens; only new content causes re-renders.
+ */
+function CitationLink({
+  href,
+  children,
+  ...props
+}: ComponentProps<"a"> & { node?: HastElement }) {
+  const onCitationClick = useContext(CitationClickContext);
 
-      const handleClick = (e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
+  if (href?.startsWith(CITATION_LINK_PREFIX)) {
+    const citation: ParsedCitation = JSON.parse(
+      decodeURIComponent(href.slice(CITATION_LINK_PREFIX.length))
+    );
 
-        // Website citations open directly in a new tab with highlighted text
-        if (
-          citation.type === "website" ||
+    const handleClick = (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Website citations open directly in a new tab with highlighted text
+      if (
+        citation.type === "website" ||
+        citation.sourceUrl ||
+        citation.sourceName?.startsWith("http")
+      ) {
+        const targetUrl =
           citation.sourceUrl ||
-          citation.sourceName?.startsWith("http")
-        ) {
-          const targetUrl =
-            citation.sourceUrl ||
-            (citation.sourceName?.startsWith("http") ? citation.sourceName : "");
+          (citation.sourceName?.startsWith("http") ? citation.sourceName : "");
 
-          if (targetUrl) {
-            const fullUrl = buildTextFragmentUrl(targetUrl, citation.rawText);
-            window.open(fullUrl, "_blank", "noopener,noreferrer");
-            return;
-          }
+        if (targetUrl) {
+          const fullUrl = buildTextFragmentUrl(targetUrl, citation.rawText);
+          window.open(fullUrl, "_blank", "noopener,noreferrer");
+          return;
         }
+      }
 
-        // PDF & YouTube open the side citation viewer
-        onCitationClick?.(citation);
-      };
-
-      return (
-        <button
-          type="button"
-          onClick={handleClick}
-          className="mx-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
-        >
-          {citation.sourceName}
-          {citation.page && citation.page !== "" && (
-            <span className="opacity-70">p.{citation.page}</span>
-          )}
-          {citation.timestamp && citation.timestamp !== "" && (
-            <span className="opacity-70">{citation.timestamp}s</span>
-          )}
-        </button>
-      );
-    }
+      // PDF & YouTube open the side citation viewer
+      onCitationClick?.(citation);
+    };
 
     return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="underline text-primary hover:text-primary/80 transition-colors"
-        {...props}
+      <button
+        type="button"
+        onClick={handleClick}
+        className="mx-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
       >
-        {children}
-      </a>
+        {citation.sourceName}
+        {citation.page && citation.page !== "" && (
+          <span className="opacity-70">p.{citation.page}</span>
+        )}
+        {citation.timestamp && citation.timestamp !== "" && (
+          <span className="opacity-70">{citation.timestamp}s</span>
+        )}
+      </button>
     );
-  };
+  }
+
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline text-primary hover:text-primary/80 transition-colors"
+      {...props}
+    >
+      {children}
+    </a>
+  );
 }
+
+/** Stable components map — never recreated per render. */
+const CITATION_COMPONENTS = { a: CitationLink };
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -296,18 +338,30 @@ export const MessageResponse = memo(
 
 MessageResponse.displayName = "MessageResponse";
 
-export function ChatMessages({
-  messages,
-  status,
+type ChatMessageItemProps = {
+  role: UIMessage["role"];
+  rawText: string;
+  messageId: string;
+  conversationId: string;
+  isStreaming: boolean;
+};
+
+/**
+ * Memoized per-message row. Props are primitives, so a streamed chunk only
+ * re-renders the message whose text actually changed — not the whole thread.
+ * Branch handling lives here so the callbacks stay stable per message.
+ */
+const ChatMessageItem = memo(function ChatMessageItem({
+  role,
+  rawText,
+  messageId,
   conversationId,
-  onCitationClick,
-}: ChatMessagesProps) {
-  const isWaiting =
-    status === "submitted" && messages.at(-1)?.role === "user";
+  isStreaming,
+}: ChatMessageItemProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const handleBranch = (messageId: string) => {
+  const handleBranch = useCallback(() => {
     startTransition(async () => {
       try {
         const newId = await createBranch(conversationId, messageId);
@@ -317,58 +371,93 @@ export function ChatMessages({
         toast.error(`Failed to create branch - ${err}`);
       }
     });
-  };
+  }, [conversationId, messageId, router]);
+
+  return (
+    <Message from={role}>
+      <MessageContent>
+        {role === "assistant" ? (
+          <MessageResponse
+            components={CITATION_COMPONENTS}
+            mode={isStreaming ? "streaming" : "static"}
+            isAnimating={isStreaming}
+            animated={isStreaming}
+          >
+            {preprocessCitations(rawText, isStreaming)}
+          </MessageResponse>
+        ) : (
+          <MessageResponse mode="static">{rawText}</MessageResponse>
+        )}
+      </MessageContent>
+
+      <MessageActions
+        className={`opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200 ${
+          role === "user" ? "justify-end" : "justify-start"
+        }`}
+      >
+        <CopyMessageButton text={rawText} />
+        <MessageAction
+          tooltip="Branch from this message"
+          onClick={handleBranch}
+          disabled={isPending}
+        >
+          <GitForkIcon className="size-4" />
+        </MessageAction>
+      </MessageActions>
+    </Message>
+  );
+});
+
+export function ChatMessages({
+  messages,
+  status,
+  conversationId,
+  onCitationClick,
+}: ChatMessagesProps) {
+  const isWaiting =
+    status === "submitted" && messages.at(-1)?.role === "user";
 
   return (
     <Conversation>
-      <ConversationContent className="py-6">
-        {messages.map((message) => {
-          const rawText = message.parts
-            .filter((p) => p.type === "text")
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .map((p) => (p as any).text as string)
-            .join("");
+      <CitationClickContext.Provider
+        value={onCitationClick ?? noopCitationClick}
+      >
+        <ConversationContent className="py-6">
+          {messages.map((message, index) => {
+            const rawText = message.parts
+              .filter((p) => p.type === "text")
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              .map((p) => (p as any).text as string)
+              .join("");
 
-          return (
-            <Message key={message.id} from={message.role}>
+            const isStreaming =
+              status === "streaming" &&
+              message.role === "assistant" &&
+              index === messages.length - 1;
+
+            return (
+              <ChatMessageItem
+                key={message.id}
+                role={message.role}
+                rawText={rawText}
+                messageId={message.id}
+                conversationId={conversationId}
+                isStreaming={isStreaming}
+              />
+            );
+          })}
+
+          {isWaiting && (
+            <Message from="assistant">
               <MessageContent>
-                {message.role === "assistant" ? (
-                  <MessageResponse
-                    components={{ a: makeCitationLink(onCitationClick) }}
-                  >
-                    {preprocessCitations(rawText)}
-                  </MessageResponse>
-                ) : (
-                  <MessageResponse>{rawText}</MessageResponse>
-                )}
+                <Loader />
               </MessageContent>
-
-              <MessageActions
-                className={`opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200 ${
-                  message.role === "user" ? "justify-end" : "justify-start"
-                }`}
-              >
-                <CopyMessageButton text={rawText} />
-                <MessageAction
-                  tooltip="Branch from this message"
-                  onClick={() => handleBranch(message.id)}
-                  disabled={isPending}
-                >
-                  <GitForkIcon className="size-4" />
-                </MessageAction>
-              </MessageActions>
             </Message>
-          );
-        })}
+          )}
+        </ConversationContent>
+      </CitationClickContext.Provider>
 
-        {isWaiting && (
-          <Message from="assistant">
-            <MessageContent>
-              <Loader />
-            </MessageContent>
-          </Message>
-        )}
-      </ConversationContent>
+      <ConversationScrollButton />
     </Conversation>
   );
 }
