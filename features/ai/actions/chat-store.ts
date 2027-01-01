@@ -84,23 +84,29 @@ export async function saveChatMessages(
 ) {
   const { updateTitle = true } = options;
 
-  for (const message of messages) {
-    if (message.role === "system") continue;
+  const nonSystem = messages.filter((message) => message.role !== "system");
+  if (nonSystem.length === 0) return;
 
-    // Prevent modifying historical messages belonging to a parent branch
-    const existing = await prisma.message.findUnique({
-      where: { id: message.id },
-      select: { conversationId: true },
-    });
+  // 1 query instead of N sequential lookups to protect parent-branch rows.
+  const existingRows = await prisma.message.findMany({
+    where: { id: { in: nonSystem.map((message) => message.id) } },
+    select: { id: true, conversationId: true },
+  });
+  const ownerMap = new Map(
+    existingRows.map((row) => [row.id, row.conversationId])
+  );
 
-    if (existing && existing.conversationId !== conversationId) {
-      continue;
-    }
+  // Skip rows that already belong to a different (parent) conversation.
+  const toSave = nonSystem.filter((message) => {
+    const owner = ownerMap.get(message.id);
+    return !owner || owner === conversationId;
+  });
 
+  const upserts = toSave.map((message) => {
     const content = getMessageText(message);
     const role = message.role === "assistant" ? "ASSISTANT" : "USER";
 
-    await prisma.message.upsert({
+    return prisma.message.upsert({
       where: { id: message.id },
       create: {
         id: message.id,
@@ -116,24 +122,35 @@ export async function saveChatMessages(
         status: "COMPLETE",
       },
     });
+  });
+
+  // Resolve the title change (if any) up front so every write runs in a
+  // single parallel batch — no extra conversation read when title updates
+  // are disabled.
+  let nextTitle: string | undefined;
+  if (updateTitle) {
+    const conversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      select: { title: true },
+    });
+    const firstUser = nonSystem.find((message) => message.role === "user");
+    const firstUserText = firstUser
+      ? getMessageText(firstUser).trim()
+      : "";
+
+    if (conversation.title === "New Chat" && firstUserText) {
+      nextTitle = firstUserText.slice(0, 48);
+    }
   }
 
-  const conversation = await prisma.conversation.findUniqueOrThrow({
-    where: { id: conversationId },
-    select: { title: true },
-  });
-
-  const firstUser = messages.find((message) => message.role === "user");
-  const firstUserText = firstUser ? getMessageText(firstUser).trim() : "";
-
-  await prisma.conversation.update({
-    where: { id: conversationId },
-    data: {
-      lastMessageAt: new Date(),
-      title:
-        updateTitle && conversation.title === "New Chat" && firstUserText
-          ? firstUserText.slice(0, 48)
-          : conversation.title,
-    },
-  });
+  await Promise.all([
+    ...upserts,
+    prisma.conversation.update({
+      where: { id: conversationId },
+      data: {
+        lastMessageAt: new Date(),
+        ...(nextTitle ? { title: nextTitle } : {}),
+      },
+    }),
+  ]);
 }

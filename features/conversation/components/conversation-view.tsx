@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useMemo, useState, useEffect } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
@@ -26,7 +32,10 @@ import type { ClerioUIMessage } from "@/features/ai/types";
 import { queryKeys } from "@/features/conversation/utils/query-keys";
 import { ChatEmpty } from "@/features/conversation/components/chat-empty";
 import { ChatMessages, type ParsedCitation } from "@/features/conversation/components/chat-messages";
-import { ChatComposer } from "@/features/conversation/components/chat-composer";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+} from "@/features/conversation/components/chat-composer";
 import { CitationViewer } from "@/features/notebook/components/citation-viewer";
 
 type ConversationViewProps = {
@@ -47,6 +56,11 @@ export const ConversationView = ({
 
   const handleCitationClick = useCallback((citation: ParsedCitation) => {
     setActiveCitation(citation);
+  }, []);
+
+  const composerRef = useRef<ChatComposerHandle>(null);
+  const handleEditQuery = useCallback((text: string) => {
+    composerRef.current?.setDraft(text);
   }, []);
 
   // Inform context of the active conversation ID
@@ -142,11 +156,13 @@ export const ConversationView = ({
             status={status}
             conversationId={conversationId}
             onCitationClick={handleCitationClick}
+            onEditQuery={handleEditQuery}
           />
         )}
 
         {/* Composer */}
         <ChatComposer
+          ref={composerRef}
           onSend={(text, { webSearch }) => {
             void sendMessage({ text }, { body: { webSearch } });
           }}

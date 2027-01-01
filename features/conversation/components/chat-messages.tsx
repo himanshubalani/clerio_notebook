@@ -12,7 +12,7 @@ import {
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { type ChatStatus, type UIMessage } from "ai";
-import { GitForkIcon } from "lucide-react";
+import { GitForkIcon, PencilIcon } from "lucide-react";
 import { createBranch } from "@/features/conversation/actions/conversation-actions";
 import { CopyMessageButton } from "@/components/ui/copy-message";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,7 @@ type ChatMessagesProps = {
   status: ChatStatus;
   conversationId: string;
   onCitationClick?: (citation: ParsedCitation) => void;
+  onEditQuery?: (text: string) => void;
 };
 
 /**
@@ -70,6 +71,7 @@ const CITATION_REGEX =
   /\[\[Source:\s*(.*?)\s*\|\s*Type:\s*(.*?)\s*\|\s*Page:\s*(.*?)\s*\|\s*Time:\s*(.*?)(?:\s*\|\s*VideoId:\s*(.*?))?(?:\s*\|\s*Url:\s*(.*?))?(?:\s*\|\s*Text:\s*([\s\S]*?))?\]\]/g;
 
 const CITATION_LINK_PREFIX = "https://citation.internal/";
+const CITATION_LOADING_PREFIX = "https://citation.loading/";
 
 /**
  * Escapes characters for W3C Scroll To Text Fragment syntax.
@@ -118,16 +120,29 @@ export function buildTextFragmentUrl(baseUrl: string, rawText?: string): string 
 }
 
 /**
- * Replaces closed `[[Source: ...]]` citations with markdown links and, while
- * a message is still streaming, strips a trailing unclosed citation marker.
- * Without this, the partially streamed `[[Source: ... | Type: ...` payload
- * renders as raw text and then suddenly collapses into a citation pill,
- * resizing the container mid-stream and yanking the scroll position.
+ * Replaces closed `[[Source: ...]]` citations with markdown links and, while a
+ * message is still streaming, swaps a trailing unclosed citation marker for a
+ * compact loading-chip link. Without this, the partially streamed
+ * `[[Source: ... | Type: ...` payload renders as raw text (or is blanked),
+ * making the prose visibly stall until `]]` arrives and the full pill pops in
+ * with a mid-stream layout jump.
  */
 function preprocessCitations(text: string, isStreaming: boolean) {
+  let output = text;
+
+  if (isStreaming) {
+    // Tempered pattern: matches the trailing unclosed marker (an unclosed
+    // `[[Source:` followed by no `]]` before end-of-text) without touching
+    // earlier, complete citations.
+    output = output.replace(
+      /\[\[Source:(?:(?!\]\])[\s\S])*$/,
+      `[•••](${CITATION_LOADING_PREFIX})`
+    );
+  }
+
   const regex = new RegExp(CITATION_REGEX.source, "g");
 
-  let output = text.replace(
+  return output.replace(
     regex,
     (_match, sourceName, type, page, timestamp, videoId, url, rawText) => {
       const payload = encodeURIComponent(
@@ -145,15 +160,6 @@ function preprocessCitations(text: string, isStreaming: boolean) {
       return `[${sourceName?.trim() || "Source"}](${CITATION_LINK_PREFIX}${payload})`;
     }
   );
-
-  if (isStreaming) {
-    // Drop the trailing unclosed marker (an unclosed `[[Source:` followed by
-    // no `]]` before end-of-text). Tempered pattern so earlier, complete
-    // citations that contain `]]` are never matched.
-    output = output.replace(/\[\[Source:(?:(?!\]\])[\s\S])*$/, "");
-  }
-
-  return output;
 }
 
 /**
@@ -167,6 +173,17 @@ function CitationLink({
   ...props
 }: ComponentProps<"a"> & { node?: HastElement }) {
   const onCitationClick = useContext(CitationClickContext);
+
+  if (href?.startsWith(CITATION_LOADING_PREFIX)) {
+    // Placeholder shown while a `[[Source: ...]]` payload is still streaming.
+    // A pulsing chip occupies roughly the same inline space as the eventual
+    // pill, so the sentence reads continuously instead of stalling.
+    return (
+      <span className="mx-1 inline-flex h-5 items-center rounded-full bg-primary/10 px-2 text-xs text-primary/70 animate-pulse">
+        •••
+      </span>
+    );
+  }
 
   if (href?.startsWith(CITATION_LINK_PREFIX)) {
     const citation: ParsedCitation = JSON.parse(
@@ -344,6 +361,8 @@ type ChatMessageItemProps = {
   message: ClerioUIMessage;
   conversationId: string;
   isStreaming: boolean;
+  useStaticMode: boolean;
+  onEditQuery?: (text: string) => void;
 };
 
 /**
@@ -356,6 +375,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
   message,
   conversationId,
   isStreaming,
+  useStaticMode,
+  onEditQuery,
 }: ChatMessageItemProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -387,9 +408,15 @@ const ChatMessageItem = memo(function ChatMessageItem({
         <MessageContent>
           <MessageResponse
             components={message.role === "assistant" ? CITATION_COMPONENTS : undefined}
-            mode={isStreaming ? "streaming" : "static"}
-            isAnimating={isStreaming}
-            animated={isStreaming}
+            // Keep the newest assistant message on "streaming" mode for its
+            // whole lifetime so the end-of-stream transition never re-parses
+            // it; older messages render with cheap static parsing instead.
+            mode={useStaticMode ? "static" : "streaming"}
+            // Per-token CSS fade-ins animate plain prose but not custom
+            // citation pills or formatted spans on the same timeline, which
+            // read as out-of-order rendering; render tokens at full opacity.
+            animated={false}
+            isAnimating={false}
           >
             {message.role === "assistant"
               ? preprocessCitations(rawText, isStreaming)
@@ -403,6 +430,15 @@ const ChatMessageItem = memo(function ChatMessageItem({
           message.role === "user" ? "justify-end" : "justify-start"
         }`}
       >
+        {message.role === "user" && onEditQuery && (
+          <MessageAction
+            tooltip="Edit query"
+            label="Edit query"
+            onClick={() => onEditQuery(rawText)}
+          >
+            <PencilIcon className="size-4" />
+          </MessageAction>
+        )}
         <CopyMessageButton text={rawText} />
         <MessageAction
           tooltip="Branch from this message"
@@ -421,6 +457,7 @@ export function ChatMessages({
   status,
   conversationId,
   onCitationClick,
+  onEditQuery,
 }: ChatMessagesProps) {
   const isWaiting =
     status === "submitted" && messages.at(-1)?.role === "user";
@@ -432,10 +469,11 @@ export function ChatMessages({
       >
         <ConversationContent className="py-6">
           {messages.map((message, index) => {
+            const isLastRow = index === messages.length - 1;
             const isStreaming =
               status === "streaming" &&
               message.role === "assistant" &&
-              index === messages.length - 1;
+              isLastRow;
 
             return (
               <ChatMessageItem
@@ -443,6 +481,8 @@ export function ChatMessages({
                 message={message}
                 conversationId={conversationId}
                 isStreaming={isStreaming}
+                useStaticMode={!(message.role === "assistant" && isLastRow)}
+                onEditQuery={onEditQuery}
               />
             );
           })}

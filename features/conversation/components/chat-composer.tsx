@@ -9,7 +9,12 @@ import {
 } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 
+export type ChatComposerHandle = {
+  setDraft: (text: string) => void;
+};
+
 type ChatComposerProps = {
+  ref?: React.Ref<ChatComposerHandle>;
   onSend: (
     content: string,
     options: { webSearch: boolean }
@@ -27,6 +32,7 @@ type ChatComposerProps = {
  * their next prompt instead of staring at a locked input.
  */
 export function ChatComposer({
+  ref,
   onSend,
   onStop,
   isSending = false,
@@ -37,6 +43,22 @@ export function ChatComposer({
   const [value, setValue] = React.useState("");
   const [webSearch, setWebSearch] = React.useState(false);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      setDraft(text: string) {
+        setValue(text);
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(text.length, text.length);
+        });
+      },
+    }),
+    []
+  );
 
   React.useEffect(() => {
     if (autoFocus) {

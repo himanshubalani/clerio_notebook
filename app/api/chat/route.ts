@@ -304,10 +304,18 @@ Notebook Context:\n${contextBlock}${additionalInstructions}`;
       );
     },
     onEnd: async ({ messages: finalMessages }) => {
+      // Only the newly generated assistant message needs persisting — the
+      // user message and all earlier turns are already stored. Saving just
+      // this row keeps the HTTP stream from staying open behind a long
+      // sequential persistence pass, which is what kept `status` stuck on
+      // "streaming" (and the Stop button pinned) after the last token.
+      const lastMessage = finalMessages.at(-1);
+      if (!lastMessage || lastMessage.role !== "assistant") return;
+
       try {
-        await saveChatMessages(id, finalMessages, { updateTitle: false });
+        await saveChatMessages(id, [lastMessage], { updateTitle: false });
       } catch (error) {
-        console.error("Failed to save final messages:", error);
+        console.error("Failed to save final message:", error);
       }
     },
   });
